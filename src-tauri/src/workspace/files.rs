@@ -17,18 +17,20 @@ fn denied() -> Error {
         "only ordinary files and folders inside the current workspace can be browsed".into(),
     )
 }
+/// A link, or anything Windows marks as a reparse point.
+///
+/// Split per platform instead of one body with a `#[cfg]` hole in the middle:
+/// clippy's `needless_bool` fires on the Unix shape (`if link { return true }
+/// false`) once the Windows block is compiled out, and that only shows up in a
+/// Linux build.
+#[cfg(windows)]
 fn linked(meta: &Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if meta.file_attributes() & 0x400 != 0 {
-            return true;
-        }
-    }
-    false
+    use std::os::windows::fs::MetadataExt;
+    meta.file_type().is_symlink() || meta.file_attributes() & 0x400 != 0
+}
+#[cfg(not(windows))]
+fn linked(meta: &Metadata) -> bool {
+    meta.file_type().is_symlink()
 }
 pub(super) fn root(selected: &Path, expected: Option<&str>) -> Result<PathBuf> {
     let root = selected.canonicalize().map_err(|_| denied())?;
