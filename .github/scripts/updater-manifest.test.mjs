@@ -62,8 +62,8 @@ test('desktop and publishing workflows agree on the website fallback', async () 
   normalizeUpdaterManifest(fallbackText, fallback.version)
 
   assert.deepEqual(config.plugins.updater.endpoints, [
-    'https://github.com/Moresyl/dsh-studio/releases/latest/download/latest.json',
-    'https://moresyl.github.io/dsh-studio/latest.json',
+    'https://github.com/creeperfox987/dsh-studio/releases/latest/download/latest.json',
+    'https://creeperfox987.github.io/dsh-studio/latest.json',
   ])
   assert.match(packageWorkflow, /website\/latest\.json/)
   assert.match(websiteWorkflow, /cp website\/latest\.json site\//)

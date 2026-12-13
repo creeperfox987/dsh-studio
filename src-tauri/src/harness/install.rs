@@ -58,6 +58,89 @@ fn cordis_compatibility_floor(name: &str, requirement: &str) -> Option<semver::V
         .filter(|version| version.build.is_empty() && version.to_string() == exact)
 }
 
+/// Point every official family member at the one release being installed.
+fn pin_family_to_version(manifest: &mut serde_json::Value, version: &str) -> Result<()> {
+    let dependencies = manifest["dependencies"]
+        .as_object_mut()
+        .ok_or_else(|| Error::Install("bundled runtime has no dependencies".into()))?;
+    for (name, dependency) in dependencies.iter_mut() {
+        if name == PACKAGE || name.starts_with("@deepseek-ai/dsh-") {
+            *dependency = serde_json::Value::String(version.into());
+        }
+    }
+    Ok(())
+}
+
+fn stage_selected_manifest(target: &Path, manifest: &serde_json::Value) -> Result<()> {
+    std::fs::write(target.join("package.json"), manifest.to_string())
+        .map_err(|cause| Error::Install(format!("could not stage selected runtime: {cause}")))
+}
+
+/// The family pin npm refused because the selected release never published it.
+///
+/// npm reports it as `No matching version found for @scope/name@<version>`, so
+/// the name and the version in that sentence are the whole evidence: a pin for
+/// any other version, or outside the official family, stays npm's problem.
+fn unpublished_pin(line: &str, version: &str) -> Option<String> {
+    const MARKER: &str = "No matching version found for ";
+    let start = line.find(MARKER)? + MARKER.len();
+    let spec = line[start..]
+        .split_whitespace()
+        .next()?
+        .trim_end_matches(['.', ',', ';', ')']);
+    let pin = format!("@{version}");
+    let name = spec.strip_suffix(pin.as_str())?;
+    if name == PACKAGE || name.starts_with("@deepseek-ai/dsh-") {
+        Some(name.to_string())
+    } else {
+        None
+    }
+}
+
+/// Collects refused pins while npm streams its output.
+#[derive(Clone, Default)]
+struct UnpublishedPins(std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>);
+
+impl UnpublishedPins {
+    fn observe(&self, line: &str, version: &str) {
+        if let Some(name) = unpublished_pin(line, version) {
+            if let Ok(mut found) = self.0.lock() {
+                found.insert(name);
+            }
+        }
+    }
+
+    fn take(&self) -> std::collections::BTreeSet<String> {
+        self.0
+            .lock()
+            .map(|mut found| std::mem::take(&mut *found))
+            .unwrap_or_default()
+    }
+}
+
+/// Drop only the pins this manifest owns itself.
+///
+/// A transitive package that vanished is not something removing a line here can
+/// fix, so the caller keeps npm's original failure for it.
+fn drop_unpublished_pins(
+    manifest: &mut serde_json::Value,
+    version: &str,
+    found: std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    let Some(dependencies) = manifest["dependencies"].as_object_mut() else {
+        return Vec::new();
+    };
+    let mut dropped = Vec::new();
+    for name in found {
+        if dependencies.get(&name).and_then(serde_json::Value::as_str) != Some(version) {
+            continue;
+        }
+        dependencies.remove(&name);
+        dropped.push(name);
+    }
+    dropped
+}
+
 fn expected_version(target: &Path) -> String {
     crate::bounded_file::read_string(
         &target.join("dsh-studio-runtime.json"),
@@ -86,6 +169,11 @@ const OFFICIAL_REGISTRY: &str = "https://registry.npmjs.org/";
 const INSTALL_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const INSTALL_TOTAL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const PIPE_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Upstream releases drop packages the bundled contract still names. Each one
+/// costs a retry, and a release that needs more than this is not something a
+/// retry can repair.
+const MAX_UNPUBLISHED_PINS: usize = 8;
 
 const JOURNAL_VERSION: u8 = 1;
 const RUNTIME_PACKAGE: &[u8] = include_bytes!("../../runtime-contract/package.json");
@@ -345,23 +433,60 @@ where
             serde_json::from_slice(RUNTIME_PACKAGE).map_err(|cause| {
                 Error::Install(format!("invalid bundled runtime manifest: {cause}"))
             })?;
-        for (name, dependency) in manifest["dependencies"]
-            .as_object_mut()
-            .ok_or_else(|| Error::Install("bundled runtime has no dependencies".into()))?
-        {
-            if name == PACKAGE || name.starts_with("@deepseek-ai/dsh-") {
-                *dependency = serde_json::Value::String(version.into());
+        pin_family_to_version(&mut manifest, version)?;
+        // The bundled contract is written for the release this build qualifies,
+        // so a later release can have dropped one of its members. Pinning a
+        // dropped package asks the registry for a version nobody published, and
+        // npm then stops with ETARGET before it downloads anything. Remove that
+        // single pin and retry: the startup verification below still has to
+        // prove the resulting runtime is complete. The streaming closure
+        // outlives this borrow, so the version it matches is copied first.
+        let pinned_version = version.to_string();
+        let mut installed = false;
+        for _ in 0..=MAX_UNPUBLISHED_PINS {
+            stage_selected_manifest(&plan.target, &manifest)?;
+            let pins = UnpublishedPins::default();
+            let observed = pins.clone();
+            let forwarded = {
+                let report = report.clone();
+                let pinned_version = pinned_version.clone();
+                move |stream, line: String| {
+                    observed.observe(&line, &pinned_version);
+                    report(stream, line);
+                }
+            };
+            match run_command(
+                plan.to_selected_command(),
+                forwarded,
+                "npm install selected Harness",
+            )
+            .await
+            {
+                Ok(()) => {
+                    installed = true;
+                    break;
+                }
+                Err(failure) => {
+                    let dropped = drop_unpublished_pins(&mut manifest, version, pins.take());
+                    if dropped.is_empty() {
+                        return Err(failure);
+                    }
+                    for name in dropped {
+                        report(
+                            Stream::Stdout,
+                            format!(
+                                "Harness {version} no longer publishes {name}; installing without it"
+                            ),
+                        );
+                    }
+                }
             }
         }
-        std::fs::write(plan.target.join("package.json"), manifest.to_string()).map_err(
-            |cause| Error::Install(format!("could not stage selected runtime: {cause}")),
-        )?;
-        run_command(
-            plan.to_selected_command(),
-            report.clone(),
-            "npm install selected Harness",
-        )
-        .await?;
+        if !installed {
+            return Err(Error::Install(format!(
+                "Harness {version} never published the packages its contract names; previous runtime retained"
+            )));
+        }
         // Official packages declare runtime services as peers. Read their
         // manifests, pin those services explicitly, and resolve to a fixed
         // point so newly added peers cannot leave the Web profile incomplete.
@@ -1856,6 +1981,74 @@ mod tests {
         let serialized = String::from_utf8_lossy(RUNTIME_LOCK);
         assert!(!serialized.contains("registry.npmmirror.com"));
         assert!(serialized.contains("https://registry.npmjs.org/"));
+    }
+
+    #[test]
+    fn a_pin_the_selected_release_never_published_is_recognised_from_npm_output() {
+        // Verbatim npm output for the release that removed the package.
+        let line =
+            "npm error notarget No matching version found for @deepseek-ai/dsh-invariants@0.2.2-rc.5.";
+        assert_eq!(
+            super::unpublished_pin(line, "0.2.2-rc.5").as_deref(),
+            Some("@deepseek-ai/dsh-invariants")
+        );
+        // Only the selected version, and only the official family, is ours.
+        assert!(super::unpublished_pin(line, "0.2.3-alpha.4").is_none());
+        assert!(super::unpublished_pin(
+            "npm error notarget No matching version found for left-pad@0.2.2-rc.5.",
+            "0.2.2-rc.5"
+        )
+        .is_none());
+        assert!(super::unpublished_pin("npm error code ETARGET", "0.2.2-rc.5").is_none());
+    }
+
+    #[test]
+    fn a_removed_upstream_package_costs_one_pin_and_not_the_install() {
+        let version = "0.2.2-rc.5";
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(RUNTIME_PACKAGE).expect("runtime package contract");
+        super::pin_family_to_version(&mut manifest, version).expect("pinning");
+        // The bundled contract predates the removal, so it still names both
+        // packages this release cannot resolve.
+        let removed = [
+            "@deepseek-ai/dsh-invariants",
+            "@deepseek-ai/dsh-subagent-in-process-driver",
+        ];
+        for name in removed {
+            assert_eq!(manifest["dependencies"][name], version);
+        }
+
+        let pins = super::UnpublishedPins::default();
+        for name in removed {
+            pins.observe(
+                &format!("npm error notarget No matching version found for {name}@{version}."),
+                version,
+            );
+        }
+        // A package this manifest does not pin stays npm's own failure.
+        pins.observe(
+            "npm error notarget No matching version found for @deepseek-ai/dsh-unknown@0.2.2-rc.5.",
+            version,
+        );
+        assert_eq!(
+            super::drop_unpublished_pins(&mut manifest, version, pins.take()),
+            removed
+        );
+
+        let dependencies = manifest["dependencies"]
+            .as_object()
+            .expect("runtime dependencies");
+        for name in removed {
+            assert!(!dependencies.contains_key(name));
+        }
+        // Every other pin survives, including the local Studio integration.
+        assert_eq!(dependencies[PACKAGE], version);
+        assert_eq!(dependencies["@deepseek-ai/dsh-workflow"], version);
+        assert_eq!(dependencies["pnpm"], PNPM_VERSION);
+        assert_eq!(
+            dependencies[INTEGRATION_PACKAGE],
+            "file:dsh-studio-integration"
+        );
     }
 
     #[test]

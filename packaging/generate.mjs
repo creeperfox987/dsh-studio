@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url'
 import { normalizeUpdaterManifest } from './updater-manifest.mjs'
 import { catalogFiles, readReleaseCatalog } from './release-catalog.mjs'
 
-const OWNER = 'Moresyl'
+const OWNER = 'creeperfox987'
 const REPO = 'dsh-studio'
 const IDENTIFIER = 'io.github.moresyl.dshstudio'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')

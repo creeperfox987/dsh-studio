@@ -7,7 +7,19 @@ pre-1.0 caveat that anything may still move.
 
 [简体中文](CHANGELOG.zh-CN.md)
 
-## [Unreleased]
+## [0.9.27] — 2026-12-13
+
+### Fixes and polish
+
+- Install a selected Harness release even after upstream dropped one of the packages the bundled contract still pins. A pin the release never published — `@deepseek-ai/dsh-invariants` stopped at 0.2.0-rc.2, `@deepseek-ai/dsh-subagent-in-process-driver` stopped at 0.2.1-alpha.1 — is now dropped from the staged manifest and the install retried, so choosing 0.2.2-rc.5 or 0.2.3-alpha.4 no longer fails with ETARGET. A startup-verified runtime is still required before any candidate is adopted.
+- Bound that retry to the pins this manifest owns. A refused package outside the official family, a different version, or any other npm failure keeps npm's original error instead of being retried, and each dropped pin is named in the install log.
+
+### Verification
+
+- 571 Rust library tests pass, including two new regressions for npm's `No matching version found for` output and for pruning the staged manifest.
+- Strict Clippy across the workspace and every target, rustfmt, the TypeScript build inside the existing 450 KiB entry budget, ESLint, 158 packaging tests, and the public-contract, accessibility and bilingual-documentation gates all pass.
+- A real cold install of the selected runtime converged for 0.2.2-rc.5, 0.2.3-alpha.4 and 0.3.0-rc.1, each after dropping exactly those two removed pins; 0.2.2-rc.5 then started its CLI successfully.
+- Release CI still has to pass cross-platform cold-runtime, packaged-application and installation acceptance before publication.
 
 ## [0.9.26] — 2026-10-06
 
