@@ -129,7 +129,10 @@ impl<'a> Package<'a> {
             let part = archive
                 .by_index_raw(index)
                 .map_err(|_| failure("unreadable PPTX part"))?;
-            let name = part.name().strip_suffix('/').unwrap_or(part.name());
+            let raw_name = part
+                .name()
+                .map_err(|_| failure("unreadable PPTX part name"))?;
+            let name = raw_name.strip_suffix('/').unwrap_or(raw_name.as_ref());
             if name.is_empty()
                 || name.len() > 1024
                 || name.contains(['\\', ':'])
@@ -158,15 +161,17 @@ impl<'a> Package<'a> {
             if expanded > EXPANDED_LIMIT {
                 return Err(failure("PPTX expanded size limit exceeded"));
             }
-            let end = part
+            let start = part
                 .data_start()
+                .ok_or_else(|| failure("PPTX part has no data offset"))?;
+            let end = start
                 .checked_add(part.compressed_size())
                 .ok_or_else(|| failure("PPTX offset overflow"))?;
             if end > directory_start as u64 {
                 return Err(failure("PPTX part overlaps directory"));
             }
             if part.compressed_size() > 0 {
-                ranges.push((part.data_start(), end));
+                ranges.push((start, end));
             }
         }
         ranges.sort_unstable();
@@ -354,7 +359,8 @@ mod tests {
             .unwrap()
             .by_index_raw(0)
             .unwrap()
-            .data_start() as usize;
+            .data_start()
+            .expect("data offset") as usize;
         bytes[position] ^= 1;
         let mut package = Package::open(&bytes).unwrap();
         assert!(package.read_part("a.xml", 100).is_err());

@@ -100,7 +100,7 @@ reqwest = { version = "0.13", default-features = false, features = [
 # `rustls-no-provider` leaves the cipher suites to the application. The plugin
 # picks ring and installs it as the process default; this declares the same one
 # so both callers share a provider instead of racing to install two.
-rustls = { version = "0.23.45", default-features = false, features = ["ring"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring"] }
 sha2 = "0.10"
 # Pairing secrets come from the OS entropy source, never from a PRNG we seed.
 getrandom = "0.3"
@@ -122,7 +122,7 @@ flate2 = "1"
 tar = "0.4"
 # Diagnostic support archives are written on every platform, while the same
 # reader also unpacks official Node zip archives on Windows.
-zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # Streaming admission bounds precede the namespace-aware, borrowing XML tree.
 quick-xml = "0.41"
 roxmltree = "0.21"

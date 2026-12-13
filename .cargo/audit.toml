@@ -1,0 +1,29 @@
+# cargo-audit configuration for this fork's release gate.
+#
+# Everything here is one exception: `zip` 4.6.1 is not our own dependency
+# choice. Our archive handling (node/archive.rs, plugins/archive.rs,
+# presentations/package.rs, presentations/structure.rs, presets.rs,
+# diagnostics.rs) is on zip 9, where every advisory below is fixed. The 4.x copy
+# is required by `tauri-plugin-updater` 2.12.0, the only crate in the tree that
+# still asks for it.
+#
+# That plugin calls `ZipArchive::extract()` from its Windows zip-update branch
+# (updater.rs), and only after the downloaded payload has passed minisign
+# verification against the updater public key pinned in tauri.conf.json. A
+# payload able to exercise these advisories therefore already requires the
+# updater signing key, and this app publishes NSIS/MSI executables rather than
+# zip payloads.
+#
+# The goal is to delete this file: `tauri-plugin-updater` 2.14.1 depends on
+# zip 9, but it requires tauri >= 2.12 plus matching @tauri-apps/api,
+# @tauri-apps/cli and @tauri-apps/plugin-updater versions (see
+# .github/scripts/verify-tauri-versions.mjs), which is a separate upgrade.
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0367", # zip: SUID/SGID bits preserved during extraction
+    "RUSTSEC-2026-0368", # zip: extract() creates symlinks outside the destination
+    "RUSTSEC-2026-0369", # zip: extract() applies Unix modes through symlinks
+    "RUSTSEC-2026-0429", # zip: extract() aborts on a large declared symlink size
+    "RUSTSEC-2026-0545", # zip: AES entries returned without authentication check
+    "RUSTSEC-2026-0548", # zip: local-header names can differ from the central directory
+]

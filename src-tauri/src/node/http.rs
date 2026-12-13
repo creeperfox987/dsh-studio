@@ -47,6 +47,13 @@ const MAX_REDIRECTS: usize = 5;
 /// request, so this does the same thing, and the `Result` is dropped on purpose:
 /// installing twice fails, and whichever of the two got there first has already
 /// installed the provider this one was going to.
+///
+/// rustls 0.23.48 deprecated this constructor because ring has no
+/// post-quantum key exchange; the alternative provider (`aws-lc-rs`) needs a
+/// CMake and NASM toolchain on every build machine, which this project's
+/// dependency set deliberately avoids. Both callers install the same provider,
+/// so the deprecation is silenced here rather than mixed with a second one.
+#[expect(deprecated, reason = "ring is the provider the updater plugin installs")]
 pub(crate) fn ensure_crypto_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();

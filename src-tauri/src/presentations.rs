@@ -415,7 +415,8 @@ mod tests {
             .unwrap()
             .by_index_raw(0)
             .unwrap()
-            .data_start() as usize;
+            .data_start()
+            .expect("data offset") as usize;
         damaged[payload] ^= 1;
         let path = root.0.join("output.pptx");
         export_file(&path, &STANDARD.encode(&bytes)).unwrap();

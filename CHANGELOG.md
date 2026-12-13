@@ -13,7 +13,7 @@ pre-1.0 caveat that anything may still move.
 
 - Install a selected Harness release even after upstream dropped one of the packages the bundled contract still pins. A pin the release never published — `@deepseek-ai/dsh-invariants` stopped at 0.2.0-rc.2, `@deepseek-ai/dsh-subagent-in-process-driver` stopped at 0.2.1-alpha.1 — is now dropped from the staged manifest and the install retried, so choosing 0.2.2-rc.5 or 0.2.3-alpha.4 no longer fails with ETARGET. A startup-verified runtime is still required before any candidate is adopted.
 - Bound that retry to the pins this manifest owns. A refused package outside the official family, a different version, or any other npm failure keeps npm's original error instead of being retried, and each dropped pin is named in the install log.
-- Refresh the locked dependency set: `tokio` 1.54.2 clears RUSTSEC-2026-0386 (I/O safety in `AsyncFd` constructors), and `serde`, `pin-project-lite`, `clipboard-win` and `async-executor` move off yanked releases.
+- Refresh the locked dependency set against the advisories current at release time: `cookie` 0.18.4, `rustls` 0.23.49, `rustls-webpki` 0.103.17, `ruzstd` 0.9.1, `serde_json` 1.0.157, `url` 2.5.9, `webpki-root-certs` 1.0.12, `tokio` 1.54.2 (RUSTSEC-2026-0386) and `zip` 9.9.0 for our own archive handling; `serde`, `pin-project-lite`, `clipboard-win` and `async-executor` also move off yanked releases. The one remaining `zip` 4 copy belongs to `tauri-plugin-updater` and is recorded, with its reasoning, in `.cargo/audit.toml`.
 
 ### Verification
 

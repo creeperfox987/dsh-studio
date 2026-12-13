@@ -1237,7 +1237,12 @@ fn inspect_package(path: &Path) -> Result<InspectedPackage> {
         let entry = archive.by_index(index).map_err(|cause| {
             Error::Preset(format!("preset archive entry could not be read: {cause}"))
         })?;
-        let name = entry.name();
+        let name = entry.name().map_err(|cause| {
+            Error::Preset(format!(
+                "preset archive entry name could not be read: {cause}"
+            ))
+        })?;
+        let name = name.as_ref();
         if name != PACKAGE_MANIFEST && !seen.contains(name) {
             return Err(Error::Preset(format!(
                 "preset package contains undeclared entry {name}"
