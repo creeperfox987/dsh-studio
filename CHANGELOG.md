@@ -13,6 +13,7 @@ pre-1.0 caveat that anything may still move.
 
 - Install a selected Harness release even after upstream dropped one of the packages the bundled contract still pins. A pin the release never published — `@deepseek-ai/dsh-invariants` stopped at 0.2.0-rc.2, `@deepseek-ai/dsh-subagent-in-process-driver` stopped at 0.2.1-alpha.1 — is now dropped from the staged manifest and the install retried, so choosing 0.2.2-rc.5 or 0.2.3-alpha.4 no longer fails with ETARGET. A startup-verified runtime is still required before any candidate is adopted.
 - Bound that retry to the pins this manifest owns. A refused package outside the official family, a different version, or any other npm failure keeps npm's original error instead of being retried, and each dropped pin is named in the install log.
+- Refresh the locked dependency set: `tokio` 1.54.2 clears RUSTSEC-2026-0386 (I/O safety in `AsyncFd` constructors), and `serde`, `pin-project-lite`, `clipboard-win` and `async-executor` move off yanked releases.
 
 ### Verification
 

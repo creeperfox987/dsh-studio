@@ -13,6 +13,7 @@
 
 - 上游删掉的包不再让整次安装失败。契约里钉死的家族包若在所选版本从未发布（`@deepseek-ai/dsh-invariants` 停在 0.2.0-rc.2，`@deepseek-ai/dsh-subagent-in-process-driver` 停在 0.2.1-alpha.1），现在会从临时 manifest 中摘掉该条并重试，选择 0.2.2-rc.5 或 0.2.3-alpha.4 不再报 ETARGET；候选运行时仍须通过启动验证才会被采用。
 - 重试只作用于本清单自己钉的条目：家族之外的包、不同版本或任何其他 npm 失败都保留 npm 的原始报错，不再重试；每摘掉一条都会在安装日志里点名。
+- 刷新锁定依赖：`tokio` 1.54.2 消除 RUSTSEC-2026-0386（`AsyncFd` 构造函数的 I/O safety 问题），`serde`、`pin-project-lite`、`clipboard-win`、`async-executor` 也都换成未被 yank 的版本。
 
 ### 验证
 
